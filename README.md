@@ -7,6 +7,9 @@ TODO
 - Encryption issue with new password system
   
 
+Real app is made by lacoblonut and the Github is available at https://github.com/IacobIonut01/ReFra
+Would reccomend the official version. This is just for me.
+
 
 # ReFra
 > An Android Gallery app built with Jetpack Compose.
