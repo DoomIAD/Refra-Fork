@@ -6,7 +6,7 @@ import com.dot.gallery.feature_node.data.data_source.KeychainHolder
 import java.io.File
 
 fun isEncryptedVaultFile(file: File): Boolean =
-    file.path.contains(BuildConfig.APPLICATION_ID) && file.extension == "enc"
+    file.extension == "enc" && (file.path.contains("files") || file.path.contains(BuildConfig.APPLICATION_ID))
 
 /**
  * Decrypts a vault file and returns bytes + mime type.

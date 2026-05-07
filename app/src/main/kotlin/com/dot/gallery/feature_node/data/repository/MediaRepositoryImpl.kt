@@ -517,11 +517,12 @@ class MediaRepositoryImpl(
             with(keychainHolder) {
                 val newMedia = mediaList.mapNotNull { media ->
                     try {
-                        val encryptedFile = vault!!.mediaFile(media.id)
+                        val vaultToUse = vault ?: Vault(uuid = media.uuid, name = "")
+                        val encryptedFile = vaultToUse.mediaFile(media.id)
                         if (encryptedFile.exists()) {
                             media.asUriMedia(Uri.fromFile(encryptedFile))
                         } else {
-                            printWarning("Encrypted Media ${media.id} under ${vault.uuid} does not exist. It will be deleted from the database.")
+                            printWarning("Encrypted Media ${media.id} under ${vaultToUse.uuid} does not exist. It will be deleted from the database.")
                             database.getVaultDao().deleteMediaFromVault(media)
                             null
                         }

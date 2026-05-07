@@ -21,7 +21,7 @@ class EncryptedGenericImageDecoder(
     override fun handles(source: EncryptedMediaStream, options: Options): Boolean {
         if (source.isVideo) return false
         val mime = source.mimeType.lowercase()
-        return mime.startsWith("image/")  // Let more specific decoders run first
+        return mime.startsWith("image/") || mime == "application/octet-stream"
     }
 
     override fun decode(

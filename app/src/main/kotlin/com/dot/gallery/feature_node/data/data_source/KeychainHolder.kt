@@ -42,8 +42,6 @@ class KeychainHolder @Inject constructor(
 
     val filesDir: File = context.filesDir
 
-    private val unlockedKeys = mutableMapOf<UUID, ByteArray>()
-
     fun vaultFolder(vault: Vault) = File(filesDir, vault.uuid.toString())
     private fun vaultInfoFile(vault: Vault) = File(vaultFolder(vault), VAULT_INFO_FILE_NAME)
     fun Vault.mediaFile(mediaId: Long) = File(vaultFolder(this), "$mediaId.enc")
@@ -503,20 +501,31 @@ class KeychainHolder @Inject constructor(
         const val VAULT_INFO_FILE_NAME = "info.vault"
         const val DATA_KEY_FILE_NAME = "vault.key.enc"
 
+        internal val unlockedKeys = java.util.concurrent.ConcurrentHashMap<UUID, ByteArray>()
+
         fun sniffMimeType(bytes: ByteArray): String {
-            if (bytes.size < 12) return "application/octet-stream"
-            if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return "image/jpeg"
-            if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) return "image/png"
-            if (bytes[0] == 0x47.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte()) return "image/gif"
-            if (bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte() && bytes[2] == 0x46.toByte() && bytes[3] == 0x46.toByte() &&
-                bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte() && bytes[10] == 0x42.toByte() && bytes[11] == 0x50.toByte()
-            ) return "image/webp"
-            if (bytes[4] == 0x66.toByte() && bytes[5] == 0x74.toByte() && bytes[6] == 0x79.toByte() && bytes[7] == 0x70.toByte()) {
-                val brand = String(bytes, 8, 4)
+            if (bytes.size < 4) return "application/octet-stream"
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            val b2 = bytes[2].toInt() and 0xFF
+            val b3 = bytes[3].toInt() and 0xFF
+
+            if (b0 == 0xFF && b1 == 0xD8) return "image/jpeg"
+            if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) return "image/png"
+            if (b0 == 0x47 && b1 == 0x49 && b2 == 0x46) return "image/gif"
+            if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46) {
+                if (bytes.size >= 12 &&
+                    bytes[8].toInt() and 0xFF == 0x57 && bytes[9].toInt() and 0xFF == 0x45 &&
+                    bytes[10].toInt() and 0xFF == 0x42 && bytes[11].toInt() and 0xFF == 0x50
+                ) return "image/webp"
+            }
+            if (bytes.size >= 8 && bytes[4].toInt() and 0xFF == 0x66 && bytes[5].toInt() and 0xFF == 0x74 &&
+                bytes[6].toInt() and 0xFF == 0x79 && bytes[7].toInt() and 0xFF == 0x70) {
+                val brand = String(bytes, 8, 4.coerceAtMost(bytes.size - 8))
                 if (brand.startsWith("heic") || brand.startsWith("heix") || brand.startsWith("mif1")) return "image/heif"
                 return "video/mp4"
             }
-            if (bytes[0] == 0x42.toByte() && bytes[1] == 0x4D.toByte()) return "image/bmp"
+            if (b0 == 0x42 && b1 == 0x4D) return "image/bmp"
             return "application/octet-stream"
         }
     }
