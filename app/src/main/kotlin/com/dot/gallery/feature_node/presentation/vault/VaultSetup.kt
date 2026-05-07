@@ -116,7 +116,9 @@ fun VaultSetup(
                 label = { Text(text = stringResource(R.string.vault_password)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number
+                ),
                 isError = passwordError.isNotEmpty()
             )
 
@@ -130,7 +132,9 @@ fun VaultSetup(
                 label = { Text(text = stringResource(R.string.vault_confirm_password)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number
+                ),
                 isError = passwordError.isNotEmpty()
             )
 

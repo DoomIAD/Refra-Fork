@@ -29,6 +29,8 @@ import com.dot.gallery.feature_node.presentation.util.mapMedia
 import com.dot.gallery.feature_node.presentation.util.printError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -40,8 +42,7 @@ import javax.inject.Inject
 open class VaultViewModel @Inject constructor(
     private val repository: MediaRepository,
     distributor: MediaDistributor,
-    private val workManager: WorkManager,
-    @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context
+    private val workManager: WorkManager
 ) : ViewModel() {
 
     private val defaultDateFormat =
@@ -60,8 +61,10 @@ open class VaultViewModel @Inject constructor(
 
     // Emits lists of original URIs that should be deleted (user permission required) after a
     // vault operation (encrypt/hide) succeeds with deleteOriginals=true.
-    private val _pendingDeletions = kotlinx.coroutines.flow.MutableSharedFlow<List<Uri>>(extraBufferCapacity = 1)
-    val pendingDeletions: kotlinx.coroutines.flow.SharedFlow<List<Uri>> = _pendingDeletions
+    private val _pendingDeletions = kotlinx.coroutines.channels.Channel<List<Uri>>(capacity = kotlinx.coroutines.channels.Channel.BUFFERED)
+    val pendingDeletions: kotlinx.coroutines.flow.Flow<List<Uri>> = kotlinx.coroutines.flow.flow {
+        for (item in _pendingDeletions) emit(item)
+    }
 
     val vaultState = distributor.vaultsMediaFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, VaultState())
@@ -163,12 +166,12 @@ open class VaultViewModel @Inject constructor(
         }
     }
 
-    fun deleteVault(vault: Vault) {
+    fun deleteVault(vault: Vault, onSuccess: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteVault(
                 vault = vault,
                 onSuccess = {
-                    setVault(vault = vaultState.value.vaults.firstOrNull(), onSuccess = {})
+                    setVault(vault = vaultState.value.vaults.firstOrNull { it.uuid != vault.uuid }, onSuccess = onSuccess)
                 },
                 onFailed = {
                     printError("Failed to delete vault: $it")
@@ -216,12 +219,31 @@ open class VaultViewModel @Inject constructor(
             workManager.getWorkInfoByIdFlow(id).collect { info ->
                 if (info?.state == WorkInfo.State.SUCCEEDED) {
                     val leftoversJson = info.outputData.getString(VaultOperationWorker.KEY_LEFTOVER_URIS)
-                    val leftovers = leftoversJson?.let {
+                    val leftoversFile = info.outputData.getString(VaultOperationWorker.KEY_LEFTOVER_URIS_FILE)
+                    
+                    val json = if (!leftoversJson.isNullOrEmpty()) {
+                        leftoversJson
+                    } else if (!leftoversFile.isNullOrEmpty()) {
+                        try {
+                            java.io.File(leftoversFile).readText().also {
+                                java.io.File(leftoversFile).delete()
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else null
+
+                    val leftovers = json?.let {
                         kotlinx.serialization.json.Json.decodeFromString<List<String>>(it).map { s -> s.toUri() }
                     }.orEmpty()
                     if (leftovers.isNotEmpty()) {
-                        _pendingDeletions.emit(leftovers)
+                        // Give the UI a tiny bit of time to settle before showing the dialog
+                        delay(500)
+                        _pendingDeletions.send(leftovers)
                     }
+                    cancel()
+                } else if (info?.state?.isFinished == true) {
+                    cancel()
                 }
             }
         }
@@ -274,11 +296,8 @@ open class VaultViewModel @Inject constructor(
 
     fun deleteLeftovers(result: ActivityResultLauncher<IntentSenderRequest>, uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val mediaList = uris.mapNotNull { Media.createFromUri(appContext, it) }
-            if (mediaList.isNotEmpty()) {
-                repository.deleteMedia(result, mediaList)
-            }
+        viewModelScope.launch(Dispatchers.Main) {
+            repository.deleteMediaByUri(result, uris)
         }
     }
 

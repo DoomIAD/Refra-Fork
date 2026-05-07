@@ -110,6 +110,11 @@ interface MediaRepository {
         mediaList: List<T>
     )
 
+    suspend fun deleteMediaByUri(
+        result: ActivityResultLauncher<IntentSenderRequest>,
+        uris: List<Uri>
+    )
+
     suspend fun <T: Media> renameMedia(
         media: T,
         newName: String

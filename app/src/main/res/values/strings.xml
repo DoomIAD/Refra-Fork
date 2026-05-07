@@ -357,7 +357,7 @@
     <string name="vault_confirm_password">Confirm Password</string>
     <string name="vault_passwords_do_not_match">Passwords do not match</string>
     <string name="vault_password_empty">Password cannot be empty</string>
-    <string name="vault_setup_password_summary">Each vault is now protected by its own password, separate from your phone\'s login credentials.</string>
+    <string name="vault_setup_password_summary">All vaults are password protected. Do not forget your password as there is no recovery!</string>
     <string name="vault_unlock_password">Enter Password</string>
     <string name="vault_incorrect_password">Incorrect password</string>
     <string name="vault_biometric_convenience">Use Biometrics for convenience</string>

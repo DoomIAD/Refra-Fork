@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.UUID
 
 /**
@@ -48,7 +49,8 @@ class VaultOperationWorker @AssistedInject constructor(
         val op = inputData.getString(KEY_OPERATION) ?: return@withContext Result.failure()
         val mediaJson = inputData.getString(KEY_MEDIA_URIS) ?: return@withContext Result.failure()
         val inputUris = Json.decodeFromString<List<String>>(mediaJson).map { it.toUri() }
-    val requestDelete = inputData.getBoolean(KEY_DELETE_ORIGINALS, false)
+        val requestDelete = inputData.getBoolean(KEY_DELETE_ORIGINALS, false) || 
+                          inputData.getString(KEY_DELETE_ORIGINALS).toBoolean()
         val resolver = appContext.contentResolver
         var skipped = 0
         val mediaUris = inputUris.filter { uri ->
@@ -76,8 +78,9 @@ class VaultOperationWorker @AssistedInject constructor(
         // Set initial foreground notification
         setForeground(createForegroundInfo(progress = 0f, operation = op))
 
+        var isSuccess = false
         val processed = mutableListOf<Uri>()
-        val result = when (op) {
+        when (op) {
             OP_ENCRYPT, OP_HIDE -> {
                 val vaultJson =
                     inputData.getString(KEY_VAULT) ?: return@withContext Result.failure()
@@ -89,10 +92,12 @@ class VaultOperationWorker @AssistedInject constructor(
                 if (mediaList.isEmpty()) return@withContext Result.success()
                 mediaList.forEachIndexed { index, media ->
                     if (!currentCoroutineContext().isActive || isStopped) return@withContext Result.success()
-                    repository.addMedia(vault, media)
-                    processed += media.getUri()
+                    if (repository.addMedia(vault, media)) {
+                        processed += media.getUri()
+                    }
                     updateProgress(completed = index + 1, total = total, operation = op)
                 }
+                isSuccess = true
                 Result.success()
             }
 
@@ -115,27 +120,39 @@ class VaultOperationWorker @AssistedInject constructor(
                     repository.restoreMedia(vault, media)
                     updateProgress(completed = index + 1, total = total, operation = op)
                 }
+                isSuccess = true
                 Result.success()
             }
 
             OP_MIGRATE -> {
                 repository.migrateVault()
+                isSuccess = true
                 Result.success()
             }
 
             else -> Result.failure()
         }
 
-        if (result == Result.success() && requestDelete && processed.isNotEmpty()) {
+        if (isSuccess && requestDelete && processed.isNotEmpty()) {
             // We cannot silently delete without user consent; expose URIs back so UI can launch a delete request.
             // Provide processed URI list as JSON in output so caller can trigger permission flow exactly once.
-            return@withContext Result.success(
-                workDataOf(
-                    KEY_LEFTOVER_URIS to Json.encodeToString(processed.map { it.toString() })
-                )
-            )
+            val json = Json.encodeToString(processed.map { it.toString() })
+            val data = if (json.length < 8000) {
+                workDataOf(KEY_LEFTOVER_URIS to json)
+            } else {
+                // If too many URIs for WorkData (10KB limit), store in a temp file
+                try {
+                    val tmpFile = File.createTempFile("vault_leftovers_", ".json", appContext.cacheDir)
+                    tmpFile.writeText(json)
+                    workDataOf(KEY_LEFTOVER_URIS_FILE to tmpFile.absolutePath)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    workDataOf()
+                }
+            }
+            return@withContext Result.success(data)
         }
-        result
+        return@withContext Result.success()
     }
 
     /**
@@ -208,6 +225,7 @@ class VaultOperationWorker @AssistedInject constructor(
         const val KEY_PROGRESS = "progress"
         const val KEY_DELETE_ORIGINALS = "deleteOriginals"
         const val KEY_LEFTOVER_URIS = "leftoverUris"
+        const val KEY_LEFTOVER_URIS_FILE = "leftoverUrisFile"
         const val OP_ENCRYPT = "encrypt"
         const val OP_DECRYPT = "decrypt"
         const val OP_HIDE = "hide"
@@ -223,16 +241,14 @@ fun WorkManager.enqueueVaultOperation(
     uniqueKey: String = UUID.randomUUID().toString(),
     deleteOriginals: Boolean = false
 ) {
-    val input = mutableMapOf(
+    val input = mutableMapOf<String, Any>(
         VaultOperationWorker.KEY_OPERATION to operation,
         VaultOperationWorker.KEY_MEDIA_URIS to Json.encodeToString(media.map { it.toString() })
     )
     if (vault != null) {
         input[VaultOperationWorker.KEY_VAULT] = Json.encodeToString(vault)
     }
-    if (deleteOriginals) {
-        input[VaultOperationWorker.KEY_DELETE_ORIGINALS] = true.toString()
-    }
+    input[VaultOperationWorker.KEY_DELETE_ORIGINALS] = deleteOriginals
     val request = OneTimeWorkRequestBuilder<VaultOperationWorker>()
         .setInputData(workDataOf(*input.toList().toTypedArray()))
         .addTag("VaultOp")
@@ -248,16 +264,14 @@ fun WorkManager.enqueueVaultOperationWithId(
     uniqueKey: String = UUID.randomUUID().toString(),
     deleteOriginals: Boolean = false
 ): UUID {
-    val input = mutableMapOf(
+    val input = mutableMapOf<String, Any>(
         VaultOperationWorker.KEY_OPERATION to operation,
         VaultOperationWorker.KEY_MEDIA_URIS to Json.encodeToString(media.map { it.toString() })
     )
     if (vault != null) {
         input[VaultOperationWorker.KEY_VAULT] = Json.encodeToString(vault)
     }
-    if (deleteOriginals) {
-        input[VaultOperationWorker.KEY_DELETE_ORIGINALS] = true.toString()
-    }
+    input[VaultOperationWorker.KEY_DELETE_ORIGINALS] = deleteOriginals
     val request = OneTimeWorkRequestBuilder<VaultOperationWorker>()
         .setInputData(workDataOf(*input.toList().toTypedArray()))
         .addTag("VaultOp")

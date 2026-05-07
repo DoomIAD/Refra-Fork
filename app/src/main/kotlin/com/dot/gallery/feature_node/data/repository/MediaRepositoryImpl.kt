@@ -300,6 +300,33 @@ class MediaRepositoryImpl(
         result.launch(senderRequest, ActivityOptionsCompat.makeTaskLaunchBehind())
     }
 
+    override suspend fun deleteMediaByUri(
+        result: ActivityResultLauncher<IntentSenderRequest>,
+        uris: List<Uri>
+    ) {
+        if (uris.isEmpty()) return
+        if (!SdkCompat.supportsMediaStoreRequests) {
+            withContext(Dispatchers.IO) {
+                uris.forEach { uri ->
+                    runCatching {
+                        contentResolver.delete(uri, null, null)
+                    }.onFailure {
+                        printWarning("Failed to delete uri $uri: ${it.message}")
+                    }
+                }
+            }
+            return
+        }
+        val intentSender =
+            MediaStore.createDeleteRequest(
+                contentResolver,
+                uris).intentSender
+        val senderRequest: IntentSenderRequest = IntentSenderRequest.Builder(intentSender)
+            .setFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION, 0)
+            .build()
+        result.launch(senderRequest)
+    }
+
     override suspend fun <T : Media> deleteMedia(
         result: ActivityResultLauncher<IntentSenderRequest>,
         mediaList: List<T>
@@ -503,7 +530,7 @@ class MediaRepositoryImpl(
         keychainHolder.deleteVault(
             vault = vault,
             onSuccess = {
-                launch(Dispatchers.IO) {
+                kotlinx.coroutines.runBlocking {
                     database.getVaultDao().deleteVault(vault)
                     onSuccess()
                 }

@@ -111,7 +111,7 @@ fun VaultDisplay(
     onCreateVaultClick: () -> Unit,
     deleteLeftovers: (result: ActivityResultLauncher<IntentSenderRequest>, uris: List<Uri>) -> Unit,
     setVault: (Vault) -> Unit,
-    deleteVault: (Vault) -> Unit,
+    deleteVault: (Vault, () -> Unit) -> Unit,
     restoreVault: (Vault) -> Unit,
     workerProgress: StateFlow<Float>,
     workerIsRunning: StateFlow<Boolean>,
@@ -472,9 +472,12 @@ fun VaultDisplay(
                                 state = deleteVaultSheetState
                             ) {
                                 val vault = currentVault.value ?: vaultState.value.vaults.firstOrNull()
-                                vault?.let { it1 -> deleteVault(it1) }
-                                if (vaultState.value.vaults.isEmpty()) {
-                                    eventHandler.navigateUp()
+                                vault?.let { it1 ->
+                                    deleteVault(it1) {
+                                        if (vaultState.value.vaults.size <= 1) {
+                                            eventHandler.navigateUp()
+                                        }
+                                    }
                                 }
                             }
                             RestoreVaultSheet(
